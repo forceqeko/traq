@@ -11,6 +11,7 @@ import PnbpUploadModal from '@/components/pnbp/PnbpUploadModal';
 import ExportButton from '@/components/export/ExportButton';
 import {
   Receipt,
+  Banknote,
   Dog,
   Fish,
   Sprout,
@@ -226,15 +227,44 @@ export default function Pnbp() {
         </div>
       </div>
 
-      {/* 3 Main KPI Cards: Nilai PNBP Hewan, Ikan, Tumbuhan */}
+      {/* 4 Main KPI Cards: Total PNBP, Nilai PNBP Hewan, Ikan, Tumbuhan */}
       <div
         style={{
           display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))',
           gap: '1.25rem',
         }}
       >
-        {/* KPI 1: Nilai PNBP Hewan */}
+        {/* KPI 1: Total PNBP Keseluruhan */}
+        <div className="card">
+          <div className="card-header" style={{ marginBottom: '0.5rem' }}>
+            <span style={{ fontSize: '0.8125rem', color: 'var(--text-muted)', fontWeight: 600 }}>
+              TOTAL PNBP
+            </span>
+            <div
+              style={{
+                width: 32,
+                height: 32,
+                borderRadius: 'var(--radius-sm)',
+                backgroundColor: 'rgba(99, 102, 241, 0.15)',
+                color: '#6366F1',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              <Banknote size={18} />
+            </div>
+          </div>
+          <div style={{ fontSize: '1.75rem', fontWeight: 700, fontFamily: 'Outfit, sans-serif' }}>
+            {formatRupiah(kpis.totalPnbp)}
+          </div>
+          <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '0.5rem' }}>
+            Total keseluruhan ({(kpis.totalKwitansi || 0).toLocaleString('id-ID')} kwitansi)
+          </div>
+        </div>
+
+        {/* KPI 2: Nilai PNBP Hewan */}
         <div className="card">
           <div className="card-header" style={{ marginBottom: '0.5rem' }}>
             <span style={{ fontSize: '0.8125rem', color: 'var(--text-muted)', fontWeight: 600 }}>

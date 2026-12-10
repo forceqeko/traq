@@ -35,18 +35,24 @@ export function aggregateData(rows = [], {
     xLower === 'bln';
 
   const yLower = String(yAxis || '').toLowerCase();
+  const isRowCountMetric =
+    yLower.includes('jumlah baris') || yLower.includes('jumlah transaksi');
+
   const isCertificateMetric =
-    yLower.includes('frekuensi') ||
-    yLower.includes('sertifikat') ||
-    yLower.includes('dokumen') ||
-    yLower === 'count' ||
-    aggregation === 'count';
+    !isRowCountMetric && (
+      yLower.includes('frekuensi') ||
+      yLower.includes('sertifikat') ||
+      yLower.includes('dokumen') ||
+      yLower === 'count' ||
+      aggregation === 'count'
+    );
 
   const isPrice =
     yLower.includes('nilai') ||
     yLower.includes('harga') ||
     yLower.includes('rupiah') ||
-    yLower.includes('rp');
+    yLower.includes('rp') ||
+    yLower.includes('pnbp');
 
   const isWeight =
     yLower.includes('vol') ||
@@ -63,18 +69,26 @@ export function aggregateData(rows = [], {
     }
     
     let numVal = 1;
-    if (isCertificateMetric) {
+    if (isRowCountMetric || isCertificateMetric) {
       numVal = 1;
     } else if (isPrice) {
-      numVal = parseNumericValue(row.Nilai_Rupiah ?? row['Harga Barang (Rp)'] ?? row.Harga ?? getValueByFlexibleKey(row, yAxis));
+      const directVal = getValueByFlexibleKey(row, yAxis);
+      numVal = parseNumericValue(directVal ?? row['Total PNBP'] ?? row.Nilai_Rupiah ?? row['Harga Barang (Rp)'] ?? row.Harga);
     } else if (isWeight) {
       numVal = parseNumericValue(row['Netto P8'] ?? row['Netto P1'] ?? row.Netto ?? row['Vol P1'] ?? row.Volume ?? row['Vol Lain'] ?? getValueByFlexibleKey(row, yAxis));
     } else {
       numVal = parseNumericValue(getValueByFlexibleKey(row, yAxis));
     }
 
-    // Identifier unik sertifikat: Nomor Dokumen (hasil akhir) > No. K.1.1 (verifikasi) > No. Aju > row index
-    const certId = getCertificateId(row, idx);
+    // Identifier unik sertifikat / kwitansi / billing
+    let certId;
+    if (yLower.includes('kwitansi')) {
+      certId = String(row['Nomor Kwitansi'] || '').trim() || `row_${row._id || row.id || idx}`;
+    } else if (yLower.includes('billing')) {
+      certId = String(row['Kode Billing'] || '').trim() || `row_${row._id || row.id || idx}`;
+    } else {
+      certId = getCertificateId(row, idx);
+    }
 
     if (!groupMap.has(xVal)) {
       groupMap.set(xVal, {
@@ -266,8 +280,8 @@ function getValueByFlexibleKey(row, targetKey) {
   if (targetLower.includes('volume') || targetLower.includes('vol') || targetLower.includes('netto') || targetLower.includes('berat') || targetLower.includes('kuantitas')) {
     return row['Netto P8'] ?? row['Netto P1'] ?? row.Netto ?? row['Vol P1'] ?? row.Volume ?? row['Vol Lain'] ?? row.Jumlah ?? row.Kuantitas ?? 0;
   }
-  if (targetLower.includes('nilai') || targetLower.includes('harga') || targetLower.includes('rupiah')) {
-    return row.Nilai_Rupiah ?? row['Harga Barang (Rp)'] ?? row.Harga ?? 0;
+  if (targetLower.includes('nilai') || targetLower.includes('harga') || targetLower.includes('rupiah') || targetLower.includes('pnbp')) {
+    return row['Total PNBP'] ?? row.Nilai_Rupiah ?? row['Harga Barang (Rp)'] ?? row.Harga ?? 0;
   }
   if (targetLower.includes('frekuensi') || targetLower.includes('sertifikat') || targetLower.includes('dokumen')) {
     return 1;

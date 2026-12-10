@@ -1,4 +1,5 @@
 import { createClient } from '@/lib/supabase/client';
+import { PNBP_DATASET_CODE, PNBP_DATASET_ID } from '@/lib/data/pnbpSchema';
 
 export const DATASET_LIST = [
   { id: '1', code: 'DM_HEWAN', name: 'Domestik Masuk Hewan', traffic_type: 'domestik_masuk', commodity_type: 'hewan' },
@@ -15,15 +16,40 @@ export const DATASET_LIST = [
   { id: '12', code: 'IMPOR_TUMBUHAN', name: 'Impor Tumbuhan', traffic_type: 'impor', commodity_type: 'tumbuhan' },
 ];
 
-export async function getAllDatasets() {
+export const PNBP_DATASET_FALLBACK = {
+  id: PNBP_DATASET_ID,
+  code: PNBP_DATASET_CODE,
+  name: 'Master Data PNBP',
+  traffic_type: 'pnbp',
+  commodity_type: 'pnbp',
+  description: 'Master Data Penerimaan Negara Bukan Pajak (PNBP)',
+};
+
+export async function getAllDatasets({ includePnbp = false } = {}) {
   try {
     const supabase = createClient();
     const { data, error } = await supabase.from('datasets').select('*').order('name');
     if (error || !data || data.length === 0) {
       return DATASET_LIST;
     }
-    return data;
+    if (includePnbp) return data;
+    return data.filter((d) => d.code !== PNBP_DATASET_CODE && d.id !== PNBP_DATASET_ID);
   } catch {
     return DATASET_LIST;
   }
+}
+
+export async function getPnbpDataset() {
+  try {
+    const supabase = createClient();
+    const { data, error } = await supabase
+      .from('datasets')
+      .select('*')
+      .eq('code', PNBP_DATASET_CODE)
+      .maybeSingle();
+    if (!error && data) return data;
+  } catch {
+    // fallback below
+  }
+  return PNBP_DATASET_FALLBACK;
 }

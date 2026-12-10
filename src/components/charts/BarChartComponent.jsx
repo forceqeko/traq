@@ -130,10 +130,14 @@ export const formatFullNumberWithUnit = (val, unit = 'auto', yAxis = '') => {
   let effectiveUnit = unit || 'auto';
   if (effectiveUnit === 'auto') {
     const yLower = String(yAxis).toLowerCase();
-    if (yLower.includes('rupiah') || yLower.includes('harga') || yLower.includes('nilai')) {
+    if (yLower.includes('rupiah') || yLower.includes('harga') || yLower.includes('nilai') || yLower.includes('pnbp')) {
       return `Rp ${formattedNum}`;
     } else if (yLower.includes('netto') || yLower.includes('berat')) {
       return `${formattedNum} Kg`;
+    } else if (yLower.includes('kwitansi')) {
+      return `${formattedNum} Kwitansi`;
+    } else if (yLower.includes('billing')) {
+      return `${formattedNum} Billing`;
     } else if (yLower.includes('frekuensi') || yLower.includes('sertifikat')) {
       return `${formattedNum} Sertifikat`;
     } else if (yLower.includes('vol')) {

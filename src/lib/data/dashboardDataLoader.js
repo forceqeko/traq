@@ -4,13 +4,24 @@ import { getCachedRecords, setCachedRecords, clearCachedRecords } from '@/lib/ca
 import { getCertificateId } from './aggregation';
 import { getMonthName } from './monthUtils';
 import { getIkiList } from '@/lib/services/ikiService';
+import {
+  PNBP_DATASET_CODE,
+  PNBP_DATASET_ID,
+  parsePnbpAmount,
+  parsePnbpDate,
+  resolvePnbpSector,
+  formatPnbpSectorLabel,
+} from './pnbpSchema';
 
 // In-Memory cache layer
 const dataCache = new Map();
 let inMemoryMasterRecords = null;
 let inMemoryVersionHash = null;
+let inMemoryPnbpRecords = null;
+let inMemoryPnbpVersionHash = null;
 let cachedDatasets = null;
 let activeFetchPromise = null;
+let activePnbpFetchPromise = null;
 
 /**
  * Invalidate all caches (Memory + IndexedDB) when new data is uploaded or deleted.
@@ -19,6 +30,8 @@ export function clearDashboardCache() {
   dataCache.clear();
   inMemoryMasterRecords = null;
   inMemoryVersionHash = null;
+  inMemoryPnbpRecords = null;
+  inMemoryPnbpVersionHash = null;
   // Preserving IndexedDB allows getMasterRecords to perform lightning-fast incremental syncs
   // when new batches are added, instead of re-downloading 90k+ rows.
 }
@@ -33,6 +46,8 @@ export function forcePurgeDashboardCache() {
   dataCache.clear();
   inMemoryMasterRecords = null;
   inMemoryVersionHash = null;
+  inMemoryPnbpRecords = null;
+  inMemoryPnbpVersionHash = null;
   clearCachedRecords();
 }
 
@@ -212,16 +227,22 @@ async function getMasterRecords(supabase) {
         cachedDatasets = dsData || [];
       }
       const dsMap = new Map();
-      cachedDatasets.forEach((d) => dsMap.set(d.id, d));
+      const pnbpDatasetIds = new Set([PNBP_DATASET_ID]);
+      cachedDatasets.forEach((d) => {
+        dsMap.set(d.id, d);
+        if (d.code === PNBP_DATASET_CODE) {
+          pnbpDatasetIds.add(d.id);
+        }
+      });
 
-      // 4. Load all active upload history metadata (fast ~50ms query)
+      // 4. Load all active upload history metadata (fast ~50ms query), strictly excluding PNBP batches
       const { data: uploads, error: upErr } = await supabase
         .from('upload_history')
         .select('id, dataset_id, period_month, period_year, row_count, uploaded_at')
         .order('uploaded_at', { ascending: false });
 
       if (upErr) throw upErr;
-      const activeUploads = uploads || [];
+      const activeUploads = (uploads || []).filter((u) => !pnbpDatasetIds.has(u.dataset_id));
       const totalExpectedRows = activeUploads.reduce((s, u) => s + (u.row_count || 0), 0);
 
       if (totalExpectedRows === 0) {
@@ -468,6 +489,10 @@ export async function getDistinctSatpels() {
  * Loads dashboard data for a specific page and period filter with sub-millisecond in-memory filtering.
  */
 export async function loadPageDashboardData(pageKey = 'home', periodFilter = {}) {
+  if (pageKey === 'pnbp') {
+    return loadPnbpDashboardData(periodFilter);
+  }
+
   const {
     periodType,
     selectedYear,
@@ -1359,6 +1384,338 @@ export async function loadIkiTrafficData(periodFilter = {}) {
         totalFrekuensi: 0,
         totalKapasitas: 0,
       },
+    };
+  }
+}
+
+/**
+ * Normalizes a single PNBP record from data_records into canonical 16-column PNBP format.
+ */
+function normalizePnbpRecord(item) {
+  const row = { ...(item.row_data || {}) };
+  row.id = item.id;
+  row._id = item.id;
+  row._upload_id = item.upload_id;
+  row._dataset_id = item.dataset_id;
+  row._dataset_code = PNBP_DATASET_CODE;
+  row._is_pnbp = true;
+
+  const sector = resolvePnbpSector(row.Karantina ?? row.karantina ?? '');
+  row._commodity_type = sector;
+  if (sector !== 'lainnya') {
+    row.Karantina = formatPnbpSectorLabel(sector);
+  } else {
+    row.Karantina = String(row.Karantina || 'Lainnya').trim();
+  }
+
+  const amount = parsePnbpAmount(row['Total PNBP'] ?? row.total_pnbp ?? row.Nilai_PNBP ?? 0);
+  row['Total PNBP'] = amount;
+  row.Nilai_Rupiah = amount;
+
+  row.Satpel = resolveSatpelColumn(row);
+
+  // Acuan tanggal utama PNBP: Tanggal Kwitansi (fallback ke Tanggal Setor, Tanggal Billing, lalu period batch)
+  const kwitansiInfo = parsePnbpDate(row['Tanggal Kwitansi']);
+  const setorInfo = parsePnbpDate(row['Tanggal Setor']);
+  const billingInfo = parsePnbpDate(row['Tanggal Billing']);
+  const effectiveDate = kwitansiInfo || setorInfo || billingInfo;
+
+  row._kwitansi_ymd = effectiveDate?.ymd || '';
+  row.period_year = effectiveDate?.year || item.period_year;
+  row.period_month = effectiveDate?.month || item.period_month;
+  if (!row.Bulan && row.period_month) {
+    row.Bulan = getMonthName(row.period_month);
+  }
+
+  return row;
+}
+
+/**
+ * Loads isolated PNBP records from Supabase with caching.
+ */
+async function getPnbpRecords(supabase) {
+  if (inMemoryPnbpRecords && inMemoryPnbpRecords.length > 0) {
+    return { records: inMemoryPnbpRecords, versionHash: inMemoryPnbpVersionHash };
+  }
+
+  if (activePnbpFetchPromise) {
+    return activePnbpFetchPromise;
+  }
+
+  activePnbpFetchPromise = (async () => {
+    try {
+      const { data: dsData } = await supabase
+        .from('datasets')
+        .select('id, code, name')
+        .eq('code', PNBP_DATASET_CODE);
+
+      const pnbpIds = new Set([PNBP_DATASET_ID]);
+      (dsData || []).forEach((d) => pnbpIds.add(d.id));
+
+      const { data: uploads, error: upErr } = await supabase
+        .from('upload_history')
+        .select('id, dataset_id, period_month, period_year, row_count, uploaded_at')
+        .in('dataset_id', Array.from(pnbpIds))
+        .order('uploaded_at', { ascending: false });
+
+      if (upErr) throw upErr;
+      const activeUploads = uploads || [];
+      const totalExpectedRows = activeUploads.reduce((s, u) => s + (u.row_count || 0), 0);
+
+      if (totalExpectedRows === 0) {
+        inMemoryPnbpRecords = [];
+        inMemoryPnbpVersionHash = 'empty';
+        return { records: [], versionHash: 'empty' };
+      }
+
+      const sortedUploads = [...activeUploads].sort((a, b) => a.id.localeCompare(b.id));
+      const currentVersionHash = sortedUploads.map((u) => `${u.id}:${u.uploaded_at}:${u.row_count}`).join('|') || 'empty';
+      const activeUploadMeta = {};
+      activeUploads.forEach((u) => {
+        activeUploadMeta[u.id] = u.uploaded_at;
+      });
+
+      const cached = await getCachedRecords('pnbp_records');
+      if (
+        cached &&
+        cached.versionHash === currentVersionHash &&
+        Array.isArray(cached.records) &&
+        cached.records.length > 0
+      ) {
+        inMemoryPnbpRecords = cached.records;
+        inMemoryPnbpVersionHash = cached.versionHash;
+        return { records: cached.records, versionHash: cached.versionHash };
+      }
+
+      // Fetch chunks for PNBP uploads
+      const tasks = [];
+      for (const up of activeUploads) {
+        const rowCount = up.row_count || 0;
+        if (rowCount === 0) continue;
+        const numChunks = Math.ceil(rowCount / 1000);
+        for (let c = 0; c < numChunks; c++) {
+          tasks.push({
+            uploadId: up.id,
+            from: c * 1000,
+            to: (c + 1) * 1000 - 1,
+          });
+        }
+      }
+
+      const allRaw = [];
+      const concurrency = Math.min(6, tasks.length || 1);
+      let taskIndex = 0;
+      let completedTasks = 0;
+
+      const workers = Array.from({ length: concurrency }, async () => {
+        while (taskIndex < tasks.length) {
+          const task = tasks[taskIndex++];
+          const rows = await fetchWithRetry(async () => {
+            const res = await supabase
+              .from('data_records')
+              .select('id, dataset_id, upload_id, period_month, period_year, row_data')
+              .eq('upload_id', task.uploadId)
+              .range(task.from, task.to);
+
+            if (res.error) {
+              throw new Error(`PNBP upload ${task.uploadId} chunk (${task.from}-${task.to}) failed: ${res.error.message}`);
+            }
+            return res.data || [];
+          });
+
+          for (let i = 0; i < rows.length; i++) {
+            allRaw.push(normalizePnbpRecord(rows[i]));
+          }
+
+          completedTasks++;
+          notifySyncProgress({
+            completed: completedTasks,
+            total: tasks.length,
+            percent: Math.round((completedTasks / tasks.length) * 100),
+          });
+        }
+      });
+
+      await Promise.all(workers);
+
+      inMemoryPnbpRecords = allRaw;
+      inMemoryPnbpVersionHash = currentVersionHash;
+      if (allRaw.length >= totalExpectedRows * 0.98) {
+        await setCachedRecords(allRaw, currentVersionHash, activeUploadMeta, 'pnbp_records');
+      }
+
+      return { records: allRaw, versionHash: currentVersionHash };
+    } catch (err) {
+      console.error('PNBP records sync error:', err);
+      const cached = await getCachedRecords('pnbp_records');
+      if (cached && Array.isArray(cached.records) && cached.records.length > 0) {
+        inMemoryPnbpRecords = cached.records;
+        inMemoryPnbpVersionHash = cached.versionHash;
+        return { records: cached.records, versionHash: cached.versionHash };
+      }
+      throw err;
+    } finally {
+      activePnbpFetchPromise = null;
+    }
+  })();
+
+  return activePnbpFetchPromise;
+}
+
+/**
+ * Calculates the 3 main PNBP KPI metrics (Hewan, Ikan, Tumbuhan) + overall totals.
+ */
+export function calculatePnbpKpis(records = []) {
+  let totalPnbp = 0;
+  let hewanPnbp = 0;
+  let ikanPnbp = 0;
+  let tumbuhanPnbp = 0;
+
+  const totalKwitansiSet = new Set();
+  const totalBillingSet = new Set();
+  const hewanKwitansiSet = new Set();
+  const ikanKwitansiSet = new Set();
+  const tumbuhanKwitansiSet = new Set();
+
+  records.forEach((row, idx) => {
+    const amt = parsePnbpAmount(row['Total PNBP'] ?? row.Nilai_Rupiah ?? 0);
+    const sector = resolvePnbpSector(row.Karantina ?? row._commodity_type ?? '');
+    const kwitansi = String(row['Nomor Kwitansi'] || '').trim() || `row_${row._id || idx}`;
+    const billing = String(row['Kode Billing'] || '').trim();
+
+    totalPnbp += amt;
+    totalKwitansiSet.add(kwitansi);
+    if (billing && billing !== '-') totalBillingSet.add(billing);
+
+    if (sector === 'hewan') {
+      hewanPnbp += amt;
+      hewanKwitansiSet.add(kwitansi);
+    } else if (sector === 'ikan') {
+      ikanPnbp += amt;
+      ikanKwitansiSet.add(kwitansi);
+    } else if (sector === 'tumbuhan') {
+      tumbuhanPnbp += amt;
+      tumbuhanKwitansiSet.add(kwitansi);
+    }
+  });
+
+  const hewanPercent = totalPnbp > 0 ? ((hewanPnbp / totalPnbp) * 100).toFixed(1) : '0.0';
+  const ikanPercent = totalPnbp > 0 ? ((ikanPnbp / totalPnbp) * 100).toFixed(1) : '0.0';
+  const tumbuhanPercent = totalPnbp > 0 ? ((tumbuhanPnbp / totalPnbp) * 100).toFixed(1) : '0.0';
+
+  return {
+    totalPnbp: Math.round(totalPnbp),
+    totalTransaksi: records.length,
+    totalKwitansi: totalKwitansiSet.size,
+    totalBilling: totalBillingSet.size,
+    hewanPnbp: Math.round(hewanPnbp),
+    hewanKwitansi: hewanKwitansiSet.size,
+    hewanPercent,
+    ikanPnbp: Math.round(ikanPnbp),
+    ikanKwitansi: ikanKwitansiSet.size,
+    ikanPercent,
+    tumbuhanPnbp: Math.round(tumbuhanPnbp),
+    tumbuhanKwitansi: tumbuhanKwitansiSet.size,
+    tumbuhanPercent,
+  };
+}
+
+/**
+ * Loads isolated PNBP dashboard data, KPIs, and custom chart configs for /pnbp.
+ */
+export async function loadPnbpDashboardData(periodFilter = {}) {
+  const {
+    periodType = 'year',
+    selectedYear,
+    selectedMonth,
+    selectedQuarter,
+    selectedSemester,
+    customRange,
+    selectedSatpel,
+  } = periodFilter;
+
+  const cacheKey = `pnbp_${periodType}_${selectedYear || 'all'}_${selectedMonth || 0}_${selectedQuarter || 0}_${selectedSemester || 0}_${customRange?.startDate || ''}_${customRange?.endDate || ''}_${selectedSatpel || 'all'}`;
+
+  if (dataCache.has(cacheKey)) {
+    return dataCache.get(cacheKey);
+  }
+
+  const supabase = createClient();
+
+  try {
+    const { records: pnbpRecords } = await getPnbpRecords(supabase);
+
+    let filtered = pnbpRecords;
+
+    // 1. Filter by Satpel
+    if (selectedSatpel && selectedSatpel !== 'all') {
+      const targetSatpel = String(selectedSatpel).trim().toLowerCase();
+      filtered = filtered.filter((r) => resolveSatpelColumn(r).toLowerCase() === targetSatpel);
+    }
+
+    // 2. Filter by Period (using Tanggal Kwitansi primary date, fallback to upload period)
+    if (periodType === 'all') {
+      // No period restriction
+    } else if (periodType === 'custom' && customRange?.startDate && customRange?.endDate) {
+      const start = String(customRange.startDate).trim().slice(0, 10);
+      const end = String(customRange.endDate).trim().slice(0, 10);
+      filtered = filtered.filter((r) => {
+        const ymd = r._kwitansi_ymd || '';
+        return ymd && ymd.length === 10 && ymd >= start && ymd <= end;
+      });
+    } else {
+      if (selectedYear) {
+        filtered = filtered.filter((r) => Number(r.period_year) === Number(selectedYear));
+      }
+      if (periodType === 'month' && selectedMonth) {
+        filtered = filtered.filter((r) => Number(r.period_month) === Number(selectedMonth));
+      } else if (periodType === 'quarter' && selectedQuarter) {
+        const startMonth = (Number(selectedQuarter) - 1) * 3 + 1;
+        const endMonth = startMonth + 2;
+        filtered = filtered.filter((r) => Number(r.period_month) >= startMonth && Number(r.period_month) <= endMonth);
+      } else if (periodType === 'semester' && selectedSemester) {
+        const startMonth = Number(selectedSemester) === 2 ? 7 : 1;
+        const endMonth = Number(selectedSemester) === 2 ? 12 : 6;
+        filtered = filtered.filter((r) => Number(r.period_month) >= startMonth && Number(r.period_month) <= endMonth);
+      }
+    }
+
+    const satpelSet = new Set();
+    pnbpRecords.forEach((r) => {
+      const val = resolveSatpelColumn(r);
+      if (val && val !== '-' && val.toLowerCase() !== 'null' && val.toLowerCase() !== 'undefined') {
+        satpelSet.add(val);
+      }
+    });
+    const satpelList = Array.from(satpelSet).sort((a, b) => a.localeCompare('id-ID'));
+
+    const chartConfigs = await getDashboardConfigs('pnbp');
+    const kpis = calculatePnbpKpis(filtered);
+
+    const result = {
+      hasRealData: filtered.length > 0,
+      hasUploadedData: pnbpRecords.length > 0,
+      recordCount: filtered.length,
+      rawRecords: filtered,
+      kpis,
+      chartConfigs,
+      satpelList,
+      pospelList: [],
+    };
+
+    dataCache.set(cacheKey, result);
+    return result;
+  } catch (err) {
+    console.error('Failed to load PNBP dashboard data:', err);
+    return {
+      hasRealData: false,
+      hasUploadedData: false,
+      recordCount: 0,
+      rawRecords: [],
+      kpis: calculatePnbpKpis([]),
+      chartConfigs: await getDashboardConfigs('pnbp').catch(() => []),
+      satpelList: [],
+      pospelList: [],
     };
   }
 }

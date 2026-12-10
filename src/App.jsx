@@ -18,6 +18,7 @@ import KarantinaIkan from '@/pages/karantina/Ikan';
 import KarantinaTumbuhan from '@/pages/karantina/Tumbuhan';
 import Pengaturan from '@/pages/pengaturan/Pengaturan';
 import ManajemenData from '@/pages/pengaturan/ManajemenData';
+import ManajemenDataPnbp from '@/pages/pengaturan/ManajemenDataPnbp';
 import ColumnMapping from '@/pages/pengaturan/ColumnMapping';
 import KustomisasiDashboard from '@/pages/pengaturan/KustomisasiDashboard';
 import ManajemenPengguna from '@/pages/pengaturan/ManajemenPengguna';
@@ -104,6 +105,7 @@ export default function App() {
                   <Route path="/pengaturan" element={<AdminGuard><Pengaturan /></AdminGuard>} />
                   <Route path="/pengaturan/iki" element={<AdminGuard><PengaturanIki /></AdminGuard>} />
                   <Route path="/pengaturan/manajemen-data" element={<AdminGuard><ManajemenData /></AdminGuard>} />
+                  <Route path="/pengaturan/manajemen-data-pnbp" element={<AdminGuard><ManajemenDataPnbp /></AdminGuard>} />
                   <Route path="/pengaturan/column-mapping" element={<AdminGuard><ColumnMapping /></AdminGuard>} />
                   <Route path="/pengaturan/kustomisasi-dashboard" element={<AdminGuard><KustomisasiDashboard /></AdminGuard>} />
                   <Route path="/pengaturan/manajemen-pengguna" element={<ManajemenPengguna />} />

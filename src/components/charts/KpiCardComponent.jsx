@@ -56,7 +56,8 @@ export default function KpiCardComponent({
       yLower.includes('nilai') ||
       yLower.includes('harga') ||
       yLower.includes('rupiah') ||
-      yLower.includes('rp');
+      yLower.includes('rp') ||
+      yLower.includes('pnbp');
 
     const isWeight =
       yLower.includes('vol') ||
@@ -67,15 +68,28 @@ export default function KpiCardComponent({
       const uniqueCerts = new Set();
       data.forEach((r, idx) => {
         const row = r.row_data || r || {};
-        const certId = getCertificateId(row, idx);
-        uniqueCerts.add(certId);
+        if (yLower.includes('kwitansi')) {
+          uniqueCerts.add(String(row['Nomor Kwitansi'] || '').trim() || `row_${row._id || idx}`);
+        } else if (yLower.includes('billing')) {
+          uniqueCerts.add(String(row['Kode Billing'] || '').trim() || `row_${row._id || idx}`);
+        } else {
+          const certId = getCertificateId(row, idx);
+          uniqueCerts.add(certId);
+        }
       });
 
-      const count = uniqueCerts.size;
+      const count = yLower.includes('baris') || yLower.includes('transaksi') ? data.length : uniqueCerts.size;
+      const defaultUnit = yLower.includes('kwitansi')
+        ? 'Kwitansi'
+        : yLower.includes('billing')
+        ? 'Billing'
+        : yLower.includes('baris') || yLower.includes('transaksi')
+        ? 'Transaksi'
+        : 'Sertifikat';
       return {
         numericVal: count,
         formatted: count.toLocaleString('id-ID'),
-        detectedUnit: unit || 'Sertifikat',
+        detectedUnit: unit || defaultUnit,
       };
     }
 
@@ -89,7 +103,7 @@ export default function KpiCardComponent({
       const row = r.row_data || r || {};
       let val = 0;
       if (isPrice) {
-        val = Number(row.Nilai_Rupiah ?? row['Harga Barang (Rp)'] ?? row.Harga ?? 0);
+        val = Number(row['Total PNBP'] ?? row.Nilai_Rupiah ?? row['Harga Barang (Rp)'] ?? row.Harga ?? 0);
       } else if (isWeight) {
         val = Number(row['Netto P8'] ?? row['Netto P1'] ?? row.Netto ?? row['Vol P1'] ?? row.Volume ?? row['Vol Lain'] ?? 0);
       } else {

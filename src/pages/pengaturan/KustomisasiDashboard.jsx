@@ -1,9 +1,11 @@
 import { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
+import { useSearchParams } from 'react-router-dom';
 import ChartBuilderModal from '@/components/dashboard/ChartBuilderModal';
 import ChartRenderer from '@/components/charts/ChartRenderer';
 import gridStyles from '@/components/dashboard/DashboardGrid.module.css';
 import { useDialog } from '@/contexts/DialogContext';
+import { clearDashboardCache } from '@/lib/data/dashboardDataLoader';
 import {
   getDashboardConfigs,
   saveChartConfig,
@@ -34,6 +36,7 @@ import {
   Sliders,
   X,
   Move,
+  Receipt,
 } from 'lucide-react';
 
 const PAGE_GROUPS = [
@@ -103,13 +106,29 @@ const PAGE_GROUPS = [
       },
     ],
   },
+  {
+    groupId: 'pnbp',
+    groupLabel: 'Penerimaan Negara',
+    items: [
+      {
+        key: 'pnbp',
+        label: 'PNBP (Penerimaan Negara)',
+        shortLabel: 'PNBP',
+        icon: Receipt,
+      },
+    ],
+  },
 ];
 
 const ALL_PAGES = PAGE_GROUPS.flatMap((g) => g.items);
 
 export default function KustomisasiDashboard() {
   const { showLoading, hideLoading, showAlert, showConfirm } = useDialog();
-  const [selectedPageKey, setSelectedPageKey] = useState('home');
+  const [searchParams] = useSearchParams();
+  const initialPage = searchParams.get('page');
+  const [selectedPageKey, setSelectedPageKey] = useState(
+    ALL_PAGES.some((p) => p.key === initialPage) ? initialPage : 'home'
+  );
   const [charts, setCharts] = useState([]);
   const [chartCounts, setChartCounts] = useState({});
   const [showBuilderModal, setShowBuilderModal] = useState(false);
@@ -170,10 +189,11 @@ export default function KustomisasiDashboard() {
     if (confirmed) {
       showLoading('Menghapus visualisasi...');
       try {
-        await deleteChartConfig(chartId);
+        await deleteChartConfig(chartId, selectedPageKey);
         const remaining = charts.filter((c) => c.id !== chartId);
         setCharts(remaining);
-        await updateChartPositions(remaining);
+        await updateChartPositions(remaining, selectedPageKey);
+        clearDashboardCache();
         hideLoading();
         showAlert({
           title: 'Berhasil Dihapus',
@@ -217,6 +237,7 @@ export default function KustomisasiDashboard() {
       } else {
         setCharts((prev) => [...(prev || []).filter(Boolean), safeSaved]);
       }
+      clearDashboardCache();
 
       hideLoading();
       showAlert({
@@ -246,7 +267,8 @@ export default function KustomisasiDashboard() {
 
     setCharts(newCharts);
     setIsSavingOrder(true);
-    await updateChartPositions(newCharts);
+    await updateChartPositions(newCharts, selectedPageKey);
+    clearDashboardCache();
     setIsSavingOrder(false);
 
     setSuccessMsg('Urutan posisi visualisasi berhasil diperbarui!');
@@ -267,7 +289,8 @@ export default function KustomisasiDashboard() {
 
     setCharts(newCharts);
     setIsSavingOrder(true);
-    await updateChartPositions(newCharts);
+    await updateChartPositions(newCharts, selectedPageKey);
+    clearDashboardCache();
     setIsSavingOrder(false);
 
     setSuccessMsg(toTop ? 'Visualisasi dipindahkan ke posisi teratas!' : 'Visualisasi dipindahkan ke posisi terbawah!');

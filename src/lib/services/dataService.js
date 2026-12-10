@@ -1,6 +1,7 @@
 import { createClient } from '@/lib/supabase/client';
 import { clearDashboardCache } from '@/lib/data/dashboardDataLoader';
 import { syncColumnsFromHeaders } from '@/lib/services/columnService';
+import { PNBP_DATASET_CODE, PNBP_DATASET_ID } from '@/lib/data/pnbpSchema';
 
 /**
  * Helper internal untuk mencatat log audit ke tabel upload_audit_log.
@@ -67,6 +68,7 @@ export async function uploadDataBatch({
   rows,
   headers,
   userId = null,
+  skipColumnSync = false,
 }) {
   const supabase = createClient();
 
@@ -85,6 +87,7 @@ export async function uploadDataBatch({
       userId,
       originalUploadedBy: existing.uploaded_by,
       originalUploadedAt: existing.uploaded_at,
+      skipColumnSync,
     });
   }
 
@@ -110,10 +113,12 @@ export async function uploadDataBatch({
   }
 
   // Otomatis sinkronisasi kolom yang terdeteksi dari file Excel ke Column Mapping Registry
-  try {
-    await syncColumnsFromHeaders(headers, rows);
-  } catch (syncErr) {
-    console.warn('Sync columns notice:', syncErr.message);
+  if (!skipColumnSync) {
+    try {
+      await syncColumnsFromHeaders(headers, rows);
+    } catch (syncErr) {
+      console.warn('Sync columns notice:', syncErr.message);
+    }
   }
 
   const uploadId = uploadRecord.id;
@@ -161,6 +166,7 @@ export async function updateDataBatch({
   userId = null,
   originalUploadedBy = null,
   originalUploadedAt = null,
+  skipColumnSync = false,
 }) {
   const supabase = createClient();
   clearDashboardCache();
@@ -227,10 +233,12 @@ export async function updateDataBatch({
   }
 
   // 3. Sinkronkan kolom baru
-  try {
-    await syncColumnsFromHeaders(headers, rows);
-  } catch (syncErr) {
-    console.warn('Sync columns notice:', syncErr.message);
+  if (!skipColumnSync) {
+    try {
+      await syncColumnsFromHeaders(headers, rows);
+    } catch (syncErr) {
+      console.warn('Sync columns notice:', syncErr.message);
+    }
   }
 
   // 4. Masukkan data transaksi baru dalam chunk
@@ -267,7 +275,7 @@ export async function updateDataBatch({
   return uploadRecord;
 }
 
-export async function getUploadHistory() {
+export async function getUploadHistory({ includePnbp = false, onlyPnbp = false } = {}) {
   try {
     const supabase = createClient();
     
@@ -296,7 +304,13 @@ export async function getUploadHistory() {
     ]);
 
     if (historyRes.error) throw historyRes.error;
-    const historyData = historyRes.data || [];
+    const rawHistoryData = historyRes.data || [];
+    const historyData = rawHistoryData.filter((item) => {
+      const isPnbp = item?.datasets?.code === PNBP_DATASET_CODE || item?.dataset_id === PNBP_DATASET_ID;
+      if (onlyPnbp) return isPnbp;
+      if (includePnbp) return true;
+      return !isPnbp;
+    });
     const profiles = profilesRes.data || [];
     const auditLogs = auditLogsRes.data || [];
 

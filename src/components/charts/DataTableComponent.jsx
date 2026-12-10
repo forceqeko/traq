@@ -49,6 +49,9 @@ export default function DataTableComponent({
       if (sortBy === 'certs_desc') {
         // If certs is not in visible metrics, fallback to the first active metric
         if (!activeMetrics.includes('certs')) {
+          if (activeMetrics.includes('total_pnbp')) return { key: 'total_pnbp', dir: 'desc' };
+          if (activeMetrics.includes('kwitansi_count')) return { key: 'kwitansi_count', dir: 'desc' };
+          if (activeMetrics.includes('billing_count')) return { key: 'billing_count', dir: 'desc' };
           if (activeMetrics.includes('k11')) return { key: 'k11', dir: 'desc' };
           if (activeMetrics.includes('no_aju')) return { key: 'no_aju', dir: 'desc' };
           if (activeMetrics.includes('ikan_hidup')) return { key: 'ikan_hidup', dir: 'desc' };
@@ -60,6 +63,11 @@ export default function DataTableComponent({
         }
         return { key: 'certs', dir: 'desc' };
       }
+      if (sortBy === 'total_pnbp_desc') return { key: 'total_pnbp', dir: 'desc' };
+      if (sortBy === 'total_pnbp_asc') return { key: 'total_pnbp', dir: 'asc' };
+      if (sortBy === 'kwitansi_desc') return { key: 'kwitansi_count', dir: 'desc' };
+      if (sortBy === 'kwitansi_asc') return { key: 'kwitansi_count', dir: 'asc' };
+      if (sortBy === 'pnbp_percent_desc') return { key: 'pnbp_percent', dir: 'desc' };
       if (sortBy === 'certs_asc') return { key: 'certs', dir: 'asc' };
       if (sortBy === 'k11_desc') return { key: 'k11', dir: 'desc' };
       if (sortBy === 'k11_asc') return { key: 'k11', dir: 'asc' };
@@ -132,10 +140,13 @@ export default function DataTableComponent({
     let totalCertsSet = new Set();
     let totalK11Set = new Set();
     let totalAjuSet = new Set();
+    const totalKwitansiSet = new Set();
+    const totalBillingSet = new Set();
     let grandIkanHidup = 0;
     let grandRows = 0;
     let grandVol = 0;
     let grandVal = 0;
+    let grandPnbp = 0;
 
     const isMonthGroup = String(groupBy || '').toLowerCase().includes('bulan') || String(groupBy || '').toLowerCase().includes('month');
 
@@ -146,7 +157,7 @@ export default function DataTableComponent({
 
     data.forEach((r, idx) => {
       const row = r.row_data || r || {};
-      const rawGroup = row[groupBy] || row.Satpel || row.Komoditas || row.Bulan || 'Lainnya';
+      const rawGroup = row[groupBy] ?? row.Satpel ?? row.Komoditas ?? row.Bulan ?? 'Lainnya';
       let groupKey = String(rawGroup).trim() || 'Lainnya';
       if (isMonthGroup || isMonthName(groupKey)) {
         groupKey = formatMonthToShort(groupKey, isMonthGroup);
@@ -156,19 +167,25 @@ export default function DataTableComponent({
       const k11Id = getK11Id(row);
       const ajuId = getAjuId(row);
       const isHidup = isIkanHidup(row);
+      const kwitansiId = String(row['Nomor Kwitansi'] || '').trim();
+      const billingId = String(row['Kode Billing'] || '').trim();
       // Determine certId: if real docId exists, use it; if no doc columns exist at all, fallback
       const certId = hasAnyDoc ? docId : (hasAnyK11 || hasAnyAju ? null : getCertificateId(row, idx));
 
       const vol = parseNum(row['Netto P8'] ?? row['Netto P1'] ?? row.Netto ?? row['Vol P1'] ?? row.Volume ?? row['Vol Lain'] ?? 0);
-      const val = parseNum(row['Harga Barang (Rp)'] ?? row.Nilai_Rupiah ?? row.Harga ?? 0);
+      const val = parseNum(row['Total PNBP'] ?? row['Harga Barang (Rp)'] ?? row.Nilai_Rupiah ?? row.Harga ?? 0);
+      const pnbpVal = parseNum(row['Total PNBP'] ?? row.Nilai_Rupiah ?? 0);
 
       if (certId) totalCertsSet.add(certId);
       if (k11Id) totalK11Set.add(k11Id);
       if (ajuId) totalAjuSet.add(ajuId);
+      if (kwitansiId && kwitansiId !== '-') totalKwitansiSet.add(kwitansiId);
+      if (billingId && billingId !== '-') totalBillingSet.add(billingId);
       if (isHidup) grandIkanHidup += 1;
       grandRows += 1;
       grandVol += vol;
       grandVal += val;
+      grandPnbp += pnbpVal;
 
       if (!groupMap.has(groupKey)) {
         groupMap.set(groupKey, {
@@ -176,10 +193,13 @@ export default function DataTableComponent({
           certs: new Set(),
           k11: new Set(),
           aju: new Set(),
+          kwitansi: new Set(),
+          billing: new Set(),
           ikanHidupCount: 0,
           rowCount: 0,
           totalVol: 0,
           totalVal: 0,
+          totalPnbp: 0,
         });
       }
 
@@ -187,16 +207,21 @@ export default function DataTableComponent({
       if (certId) item.certs.add(certId);
       if (k11Id) item.k11.add(k11Id);
       if (ajuId) item.aju.add(ajuId);
+      if (kwitansiId && kwitansiId !== '-') item.kwitansi.add(kwitansiId);
+      if (billingId && billingId !== '-') item.billing.add(billingId);
       if (isHidup) item.ikanHidupCount += 1;
       item.rowCount += 1;
       item.totalVol += vol;
       item.totalVal += val;
+      item.totalPnbp += pnbpVal;
     });
 
     let list = Array.from(groupMap.values()).map((item) => {
       const certCount = item.certs.size;
       const k11Count = item.k11.size;
       const ajuCount = item.aju.size;
+      const kwitansiCount = item.kwitansi.size || item.rowCount;
+      const billingCount = item.billing.size;
 
       const diffK11 = k11Count - certCount;
       const percentageK11 = k11Count > 0
@@ -207,6 +232,8 @@ export default function DataTableComponent({
       const percentageAju = ajuCount > 0
         ? (certCount / ajuCount) * 100
         : (certCount > 0 ? 100 : 0);
+
+      const pnbpPct = grandPnbp > 0 ? (item.totalPnbp / grandPnbp) * 100 : 0;
 
       return {
         groupName: item.groupName,
@@ -223,6 +250,11 @@ export default function DataTableComponent({
         value: Math.round(item.totalVal),
         avg_volume: certCount > 0 ? Math.round(item.totalVol / certCount) : 0,
         avg_value: certCount > 0 ? Math.round(item.totalVal / certCount) : 0,
+        total_pnbp: Math.round(item.totalPnbp),
+        kwitansi_count: kwitansiCount,
+        billing_count: billingCount,
+        avg_pnbp: kwitansiCount > 0 ? Math.round(item.totalPnbp / kwitansiCount) : 0,
+        pnbp_percent: pnbpPct,
       };
     });
 
@@ -261,6 +293,7 @@ export default function DataTableComponent({
       ? (grandCerts / grandAju) * 100
       : (grandCerts > 0 ? 100 : 0);
 
+    const grandKwitansi = totalKwitansiSet.size || grandRows;
     const totals = {
       groupName: 'TOTAL KESELURUHAN',
       certs: grandCerts,
@@ -276,6 +309,11 @@ export default function DataTableComponent({
       value: Math.round(grandVal),
       avg_volume: grandCerts > 0 ? Math.round(grandVol / grandCerts) : 0,
       avg_value: grandCerts > 0 ? Math.round(grandVal / grandCerts) : 0,
+      total_pnbp: Math.round(grandPnbp),
+      kwitansi_count: grandKwitansi,
+      billing_count: totalBillingSet.size,
+      avg_pnbp: grandKwitansi > 0 ? Math.round(grandPnbp / grandKwitansi) : 0,
+      pnbp_percent: grandPnbp > 0 ? 100 : 0,
     };
 
     return { rows: list, totals };
@@ -567,6 +605,36 @@ export default function DataTableComponent({
       format: (v) => `Rp ${Math.round(Number(v || 0)).toLocaleString('id-ID')}`,
       align: 'right',
     },
+    total_pnbp: {
+      label: 'Total PNBP (Rp)',
+      sortKey: 'total_pnbp',
+      format: (v) => `Rp ${Math.round(Number(v || 0)).toLocaleString('id-ID')}`,
+      align: 'right',
+    },
+    pnbp_percent: {
+      label: 'Kontribusi (%)',
+      sortKey: 'pnbp_percent',
+      format: (v) => `${Number(v || 0).toFixed(1)}%`,
+      align: 'right',
+    },
+    kwitansi_count: {
+      label: 'Frekuensi Kwitansi',
+      sortKey: 'kwitansi_count',
+      format: (v) => Math.round(Number(v || 0)).toLocaleString('id-ID'),
+      align: 'right',
+    },
+    billing_count: {
+      label: 'Frekuensi Billing',
+      sortKey: 'billing_count',
+      format: (v) => Math.round(Number(v || 0)).toLocaleString('id-ID'),
+      align: 'right',
+    },
+    avg_pnbp: {
+      label: 'Rata-rata PNBP/Kwitansi (Rp)',
+      sortKey: 'avg_pnbp',
+      format: (v) => `Rp ${Math.round(Number(v || 0)).toLocaleString('id-ID')}`,
+      align: 'right',
+    },
   };
 
   // Raw data keys extraction (strictly use selected columns only)
@@ -582,7 +650,7 @@ export default function DataTableComponent({
       const num = parseNum(val);
       return Math.round(num).toLocaleString('id-ID');
     }
-    if (keyLower.includes('harga') || keyLower.includes('nilai') || keyLower.includes('rupiah')) {
+    if (keyLower.includes('harga') || keyLower.includes('nilai') || keyLower.includes('rupiah') || keyLower.includes('pnbp')) {
       const num = parseNum(val);
       return `Rp ${Math.round(num).toLocaleString('id-ID')}`;
     }

@@ -1,5 +1,9 @@
 import { createClient } from '@/lib/supabase/client';
 
+const HOME_DASHBOARD_ID = '8c52d7d3-e85b-4c4a-acb5-7cf2f1539b47';
+const PNBP_CHARTS_STORAGE_ID = '00000000-0000-0000-0000-000000000281';
+const PNBP_STORAGE_TITLE = '__SYSTEM_APP_STORAGE_PNBP_CHARTS__';
+
 export const DEFAULT_CHART_CONFIGS = {
   home: [
     {
@@ -27,7 +31,71 @@ export const DEFAULT_CHART_CONFIGS = {
       config: { x_axis: 'Komoditas', y_axis: 'Volume', aggregation: 'sum', top_n: '10', group_others: true, colors: ['#10B981', '#3B82F6', '#F59E0B'] },
     },
   ],
+  pnbp: [],
 };
+
+async function getHomeDashboardId(supabase) {
+  const { data } = await supabase
+    .from('dashboard_configs')
+    .select('id')
+    .eq('page_key', 'home')
+    .maybeSingle();
+  return data?.id || HOME_DASHBOARD_ID;
+}
+
+async function readPnbpStorageCharts(supabase) {
+  const { data, error } = await supabase
+    .from('chart_configs')
+    .select('config')
+    .eq('id', PNBP_CHARTS_STORAGE_ID)
+    .maybeSingle();
+
+  if (!error && data && Array.isArray(data.config?.charts)) {
+    return {
+      initialized: true,
+      charts: data.config.charts
+        .filter(Boolean)
+        .map((c, idx) => ({
+          ...c,
+          chart_type: c.config?.chart_type || c.chart_type || 'bar',
+          width: c.config?.width || c.width || 'half',
+          sort_order: typeof c.sort_order === 'number' ? c.sort_order : idx + 1,
+        }))
+        .sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0)),
+    };
+  }
+
+  return {
+    initialized: false,
+    charts: (DEFAULT_CHART_CONFIGS.pnbp || []).map((c) => ({ ...c })),
+  };
+}
+
+async function writePnbpStorageCharts(supabase, charts = []) {
+  const homeId = await getHomeDashboardId(supabase);
+  const cleaned = (charts || []).filter(Boolean).map((c, idx) => ({
+    ...c,
+    sort_order: idx + 1,
+  }));
+
+  const { error } = await supabase.from('chart_configs').upsert({
+    id: PNBP_CHARTS_STORAGE_ID,
+    dashboard_id: homeId,
+    title: PNBP_STORAGE_TITLE,
+    chart_type: 'data_table',
+    width: 'full',
+    sort_order: 99998,
+    config: {
+      charts: cleaned,
+      updated_at: new Date().toISOString(),
+    },
+  });
+
+  if (error) {
+    throw error;
+  }
+  return cleaned;
+}
 
 export async function getDashboardConfigs(pageKey = 'home') {
   try {
@@ -62,6 +130,11 @@ export async function getDashboardConfigs(pageKey = 'home') {
       return [];
     }
 
+    if (pageKey === 'pnbp') {
+      const stored = await readPnbpStorageCharts(supabase);
+      return stored.charts;
+    }
+
     // Jika belum ada konfigurasi di DB, hanya gunakan fallback untuk halaman yang terdaftar (misal: 'home')
     const fallbackList = DEFAULT_CHART_CONFIGS[pageKey] || [];
     return fallbackList.map((c) => ({
@@ -91,13 +164,40 @@ export async function saveChartConfig(pageKey, chartData) {
       .eq('page_key', pageKey)
       .maybeSingle();
 
-    if (!dbConfig) {
+    if (!dbConfig && pageKey !== 'pnbp') {
       const { data: newDb } = await supabase
         .from('dashboard_configs')
         .insert({ page_key: pageKey, title: `${pageKey} Dashboard` })
         .select()
         .single();
       dbConfig = newDb;
+    }
+
+    if (!dbConfig && pageKey === 'pnbp') {
+      const stored = await readPnbpStorageCharts(supabase);
+      const list = [...stored.charts];
+      const targetId = chartData.id || `pnbp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      const entry = {
+        id: targetId,
+        title: chartData.title,
+        chart_type: chosenChartType,
+        width: chosenWidth,
+        sort_order: typeof chartData.sort_order === 'number' ? chartData.sort_order : list.length + 1,
+        config: {
+          ...(chartData.config || {}),
+          chart_type: chosenChartType,
+          width: chosenWidth,
+        },
+      };
+
+      const existingIdx = chartData.id ? list.findIndex((c) => c.id === chartData.id) : -1;
+      if (existingIdx >= 0) {
+        list[existingIdx] = entry;
+      } else {
+        list.push(entry);
+      }
+      await writePnbpStorageCharts(supabase, list);
+      return entry;
     }
 
     const payload = {
@@ -218,10 +318,26 @@ export async function saveChartConfig(pageKey, chartData) {
   }
 }
 
-export async function deleteChartConfig(chartId) {
+export async function deleteChartConfig(chartId, pageKey = null) {
   try {
-    if (chartId.startsWith('mock-')) return true;
+    if (!chartId || chartId.startsWith('mock-')) return true;
     const supabase = createClient();
+
+    if (pageKey === 'pnbp' || String(chartId).startsWith('pnbp-')) {
+      const { data: dbConfig } = await supabase
+        .from('dashboard_configs')
+        .select('id')
+        .eq('page_key', 'pnbp')
+        .maybeSingle();
+
+      if (!dbConfig) {
+        const stored = await readPnbpStorageCharts(supabase);
+        const remaining = stored.charts.filter((c) => c.id !== chartId);
+        await writePnbpStorageCharts(supabase, remaining);
+        return true;
+      }
+    }
+
     await supabase.from('chart_configs').delete().eq('id', chartId);
     return true;
   } catch {
@@ -229,9 +345,23 @@ export async function deleteChartConfig(chartId) {
   }
 }
 
-export async function updateChartPositions(charts = []) {
+export async function updateChartPositions(charts = [], pageKey = null) {
   try {
     const supabase = createClient();
+
+    if (pageKey === 'pnbp' || (charts || []).some((c) => String(c?.id || '').startsWith('pnbp-'))) {
+      const { data: dbConfig } = await supabase
+        .from('dashboard_configs')
+        .select('id')
+        .eq('page_key', 'pnbp')
+        .maybeSingle();
+
+      if (!dbConfig) {
+        await writePnbpStorageCharts(supabase, charts);
+        return true;
+      }
+    }
+
     const updates = (charts || []).filter(Boolean).map((c, index) => ({
       id: c.id,
       sort_order: index + 1,

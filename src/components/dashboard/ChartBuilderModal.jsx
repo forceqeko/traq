@@ -2,6 +2,13 @@ import React, { useState, useEffect, useMemo, Component } from 'react';
 import { createPortal } from 'react-dom';
 import { getColumnRegistry } from '@/lib/services/columnService';
 import { loadPageDashboardData } from '@/lib/data/dashboardDataLoader';
+import {
+  PNBP_MASTER_HEADERS,
+  PNBP_DEFAULT_TABLE_COLUMNS,
+  PNBP_X_DIMENSIONS,
+  PNBP_Y_METRICS,
+  PNBP_AGGREGATE_METRICS,
+} from '@/lib/data/pnbpSchema';
 import { useDialog } from '@/contexts/DialogContext';
 import ChartRenderer from '@/components/charts/ChartRenderer';
 import {
@@ -130,6 +137,8 @@ export default function ChartBuilderModal({
     return rawType;
   }, [chartToEdit]);
 
+  const isPnbpPage = selectedPageKey === 'pnbp';
+
   // Active step / tab in configuration panel
   const [activeTab, setActiveTab] = useState('type_data'); // 'type_data' | 'filter_series' | 'style_layout'
 
@@ -137,8 +146,8 @@ export default function ChartBuilderModal({
   const [title, setTitle] = useState(chartToEdit?.title || 'Visualisasi Data Baru');
   const [chartType, setChartType] = useState(initialChartType);
   const [width, setWidth] = useState(chartToEdit?.width || (initialChartType === 'data_table' ? 'full' : 'half'));
-  const [xAxis, setXAxis] = useState(safeConfig.x_axis || 'Komoditas');
-  const [yAxis, setYAxis] = useState(safeConfig.y_axis || 'Volume');
+  const [xAxis, setXAxis] = useState(safeConfig.x_axis || (isPnbpPage ? 'Karantina' : 'Komoditas'));
+  const [yAxis, setYAxis] = useState(safeConfig.y_axis || (isPnbpPage ? 'Total PNBP' : 'Volume'));
   const [aggregation, setAggregation] = useState(safeConfig.aggregation || 'sum');
   const [topN, setTopN] = useState(String(safeConfig.top_n ?? '10'));
   const [groupOthers, setGroupOthers] = useState(safeConfig.group_others ?? true);
@@ -150,7 +159,8 @@ export default function ChartBuilderModal({
   const [seriesBreakdown, setSeriesBreakdown] = useState(
     initialChartType === 'data_table'
       ? 'none'
-      : (typeof safeConfig.group_by === 'string' && ['commodity_type', 'traffic_type', 'Satpel'].includes(safeConfig.group_by)
+      : (typeof safeConfig.group_by === 'string' &&
+          ['commodity_type', 'traffic_type', 'Satpel', 'Karantina', 'Jenis Permohonan', 'Bank', 'Tipe Bayar'].includes(safeConfig.group_by)
           ? safeConfig.group_by
           : 'none')
   );
@@ -180,12 +190,13 @@ export default function ChartBuilderModal({
   const [aggregateMetrics, setAggregateMetrics] = useState(
     Array.isArray(safeConfig.metrics) && safeConfig.metrics.length > 0
       ? safeConfig.metrics
-      : ['certs', 'rows', 'volume', 'value']
+      : (isPnbpPage ? ['total_pnbp', 'kwitansi_count', 'pnbp_percent'] : ['certs', 'rows', 'volume', 'value'])
   );
 
   const initialSortBy = useMemo(() => {
     if (safeConfig.sort_by) return safeConfig.sort_by;
     const yLower = String(safeConfig.y_axis || '').toLowerCase();
+    if (isPnbpPage) return 'total_pnbp_desc';
     if (yLower.includes('hidup')) return 'ikan_hidup_desc';
     if (yLower.includes('aju')) return 'no_aju_desc';
     if (yLower.includes('k.1.1') || yLower.includes('k11')) return 'k11_desc';
@@ -194,49 +205,80 @@ export default function ChartBuilderModal({
     if (yLower.includes('nilai') || yLower.includes('harga') || yLower.includes('rupiah')) return 'val_desc';
     if (yLower.includes('frekuensi') || yLower.includes('sertifikat')) return 'certs_desc';
     return 'vol_desc';
-  }, [safeConfig]);
+  }, [safeConfig, isPnbpPage]);
 
   const [sortByMetric, setSortByMetric] = useState(initialSortBy);
   const [tableColumns, setTableColumns] = useState(
     Array.isArray(safeConfig.columns) && safeConfig.columns.length > 0
       ? safeConfig.columns
-      : DEFAULT_RECOMMENDED_TABLE_COLS
+      : (isPnbpPage ? PNBP_DEFAULT_TABLE_COLUMNS : DEFAULT_RECOMMENDED_TABLE_COLS)
   );
   const [pageSize, setPageSize] = useState(safeConfig.page_size || 10);
   const [colSearchQuery, setColSearchQuery] = useState('');
 
   // KPI Group specific states
   const defaultKpiItems = useMemo(
-    () => [
-      {
-        id: 'kpi-1',
-        title: 'Total Pengajuan (K.1.1)',
-        y_axis: 'Frekuensi',
-        aggregation: 'count',
-        commodity_filter: 'all',
-        traffic_filter: 'all',
-        unit: 'Sertifikat',
-      },
-      {
-        id: 'kpi-2',
-        title: 'Total Volume',
-        y_axis: 'Volume',
-        aggregation: 'sum',
-        commodity_filter: 'all',
-        traffic_filter: 'all',
-        unit: 'Kg',
-      },
-      {
-        id: 'kpi-3',
-        title: 'Total Nilai Barang',
-        y_axis: 'Nilai_Rupiah',
-        aggregation: 'sum',
-        commodity_filter: 'all',
-        traffic_filter: 'all',
-        unit: '',
-      },
-    ],
-    []
+    () =>
+      isPnbpPage
+        ? [
+            {
+              id: 'kpi-pnbp-1',
+              title: 'Total Realisasi PNBP',
+              y_axis: 'Total PNBP',
+              aggregation: 'sum',
+              commodity_filter: 'all',
+              traffic_filter: 'all',
+              unit: '',
+            },
+            {
+              id: 'kpi-pnbp-2',
+              title: 'Frekuensi Kwitansi',
+              y_axis: 'Frekuensi Kwitansi',
+              aggregation: 'count',
+              commodity_filter: 'all',
+              traffic_filter: 'all',
+              unit: 'Kwitansi',
+            },
+            {
+              id: 'kpi-pnbp-3',
+              title: 'Frekuensi Kode Billing',
+              y_axis: 'Frekuensi Billing',
+              aggregation: 'count',
+              commodity_filter: 'all',
+              traffic_filter: 'all',
+              unit: 'Billing',
+            },
+          ]
+        : [
+            {
+              id: 'kpi-1',
+              title: 'Total Pengajuan (K.1.1)',
+              y_axis: 'Frekuensi',
+              aggregation: 'count',
+              commodity_filter: 'all',
+              traffic_filter: 'all',
+              unit: 'Sertifikat',
+            },
+            {
+              id: 'kpi-2',
+              title: 'Total Volume',
+              y_axis: 'Volume',
+              aggregation: 'sum',
+              commodity_filter: 'all',
+              traffic_filter: 'all',
+              unit: 'Kg',
+            },
+            {
+              id: 'kpi-3',
+              title: 'Total Nilai Barang',
+              y_axis: 'Nilai_Rupiah',
+              aggregation: 'sum',
+              commodity_filter: 'all',
+              traffic_filter: 'all',
+              unit: '',
+            },
+          ],
+    [isPnbpPage]
   );
 
   const [kpiItems, setKpiItems] = useState(() => {
@@ -305,8 +347,10 @@ export default function ChartBuilderModal({
   const loadData = async () => {
     setIsLoadingPreview(true);
     try {
-      const regCols = await getColumnRegistry();
-      setColumns(regCols || []);
+      if (!isPnbpPage) {
+        const regCols = await getColumnRegistry();
+        setColumns(regCols || []);
+      }
       const dashboardData = await loadPageDashboardData(selectedPageKey || 'home', { periodType: 'all' });
       if (dashboardData?.rawRecords) {
         setPreviewRecords(dashboardData.rawRecords);
@@ -364,15 +408,21 @@ export default function ChartBuilderModal({
     )
     .map((c) => ({ key: c.column_name, label: c.display_name || c.column_name }));
 
-  const allXOptions = [...standardXColumns, ...dynamicXColumns];
+  const allXOptions = isPnbpPage ? PNBP_X_DIMENSIONS : [...standardXColumns, ...dynamicXColumns];
 
-  // Raw Table: include ALL master data headers exactly from the Master Data (63 columns)
+  // Raw Table: include ALL master data headers (16 PNBP headers on PNBP page, 63 Master Data headers on main pages)
   const allMasterTableColumns = useMemo(() => {
+    if (isPnbpPage) {
+      return PNBP_MASTER_HEADERS.map((h) => ({
+        key: h,
+        label: h,
+      }));
+    }
     return (columns || []).map((c) => ({
       key: c.column_name,
       label: c.column_name,
     }));
-  }, [columns]);
+  }, [columns, isPnbpPage]);
 
   const standardYColumns = [
     { key: 'Frekuensi', label: 'Frekuensi Sertifikat (Nomor Dokumen - Unique)', type: 'count' },
@@ -398,28 +448,31 @@ export default function ChartBuilderModal({
       type: c.data_type,
     }));
 
-  const allYOptions = [...standardYColumns, ...dynamicYColumns];
+  const allYOptions = isPnbpPage ? PNBP_Y_METRICS : [...standardYColumns, ...dynamicYColumns];
 
-  const availableAggregateMetrics = [
-    { id: 'certs', label: 'Frekuensi Sertifikat (Nomor Dokumen - Unique)', desc: 'Total dokumen sertifikat resmi unik (Nomor Dokumen pembebasan)' },
-    { id: 'k11', label: 'Frekuensi No. K.1.1 (Verifikasi Pengajuan - Unique)', desc: 'Total formulir verifikasi pengajuan unik (No. K.1.1)' },
-    { id: 'no_aju', label: 'Frekuensi No. Aju (Permohonan - Unique)', desc: 'Total nomor permohonan pengajuan unik (No. Aju)' },
-    { id: 'ikan_hidup', label: 'Klasifikasi Ikan Hidup (Header: Klasifikasi)', desc: 'Total komoditas berkategori Ikan Hidup pada header Klasifikasi' },
-    { id: 'percentage', label: 'Persentase Sertifikasi (No. Dokumen vs No. K.1.1)', desc: 'Persentase penyelesaian No. Dokumen terhadap No. K.1.1 serta status selisih' },
-    { id: 'percentage_aju', label: 'Persentase Realisasi (No. Dokumen vs No. Aju)', desc: 'Persentase penyelesaian No. Dokumen terhadap No. Aju serta status selisih' },
-    { id: 'diff', label: 'Selisih Sertifikasi (K.1.1 - Nomor Dokumen)', desc: 'Selisih dokumen pengajuan K.1.1 dengan sertifikat resmi terbit' },
-    { id: 'diff_aju', label: 'Selisih Permohonan (No. Aju - Nomor Dokumen)', desc: 'Selisih permohonan No. Aju dengan sertifikat resmi terbit' },
-    { id: 'rows', label: 'Jumlah Rincian Komoditas (Baris)', desc: 'Total baris data item komoditas' },
-    { id: 'volume', label: 'Total Berat/Netto (Kg)', desc: 'Penjumlahan berat terkonversi Kilogram (Netto P8)' },
-    { id: 'value', label: 'Total Nilai Komoditas (Rp)', desc: 'Penjumlahan nilai rupiah barang' },
-    { id: 'avg_volume', label: 'Rata-rata Berat per Sertifikat (Kg)', desc: 'Berat rata-rata per dokumen' },
-    { id: 'avg_value', label: 'Rata-rata Nilai per Sertifikat (Rp)', desc: 'Nilai rupiah rata-rata per dokumen' },
-  ];
+  const availableAggregateMetrics = isPnbpPage
+    ? PNBP_AGGREGATE_METRICS
+    : [
+        { id: 'certs', label: 'Frekuensi Sertifikat (Nomor Dokumen - Unique)', desc: 'Total dokumen sertifikat resmi unik (Nomor Dokumen pembebasan)' },
+        { id: 'k11', label: 'Frekuensi No. K.1.1 (Verifikasi Pengajuan - Unique)', desc: 'Total formulir verifikasi pengajuan unik (No. K.1.1)' },
+        { id: 'no_aju', label: 'Frekuensi No. Aju (Permohonan - Unique)', desc: 'Total nomor permohonan pengajuan unik (No. Aju)' },
+        { id: 'ikan_hidup', label: 'Klasifikasi Ikan Hidup (Header: Klasifikasi)', desc: 'Total komoditas berkategori Ikan Hidup pada header Klasifikasi' },
+        { id: 'percentage', label: 'Persentase Sertifikasi (No. Dokumen vs No. K.1.1)', desc: 'Persentase penyelesaian No. Dokumen terhadap No. K.1.1 serta status selisih' },
+        { id: 'percentage_aju', label: 'Persentase Realisasi (No. Dokumen vs No. Aju)', desc: 'Persentase penyelesaian No. Dokumen terhadap No. Aju serta status selisih' },
+        { id: 'diff', label: 'Selisih Sertifikasi (K.1.1 - Nomor Dokumen)', desc: 'Selisih dokumen pengajuan K.1.1 dengan sertifikat resmi terbit' },
+        { id: 'diff_aju', label: 'Selisih Permohonan (No. Aju - Nomor Dokumen)', desc: 'Selisih permohonan No. Aju dengan sertifikat resmi terbit' },
+        { id: 'rows', label: 'Jumlah Rincian Komoditas (Baris)', desc: 'Total baris data item komoditas' },
+        { id: 'volume', label: 'Total Berat/Netto (Kg)', desc: 'Penjumlahan berat terkonversi Kilogram (Netto P8)' },
+        { id: 'value', label: 'Total Nilai Komoditas (Rp)', desc: 'Penjumlahan nilai rupiah barang' },
+        { id: 'avg_volume', label: 'Rata-rata Berat per Sertifikat (Kg)', desc: 'Berat rata-rata per dokumen' },
+        { id: 'avg_value', label: 'Rata-rata Nilai per Sertifikat (Rp)', desc: 'Nilai rupiah rata-rata per dokumen' },
+      ];
 
   const handleYAxisChange = (val) => {
     const safeVal = String(val || '');
     setYAxis(safeVal);
-    if (safeVal.toLowerCase().includes('frekuensi') || safeVal.toLowerCase().includes('sertifikat')) {
+    const lower = safeVal.toLowerCase();
+    if (lower.includes('frekuensi') || lower.includes('sertifikat') || lower.includes('jumlah baris')) {
       setAggregation('count');
     } else {
       setAggregation('sum');
@@ -982,23 +1035,36 @@ export default function ChartBuilderModal({
                             <div className="form-group">
                               <label className="form-label" style={{ fontWeight: 600 }}>Urutan Peringkat</label>
                               <select className="select" value={sortByMetric} onChange={(e) => setSortByMetric(e.target.value)}>
-                                <option value="certs_desc">Sertifikat Terbanyak (Nomor Dokumen)</option>
-                                <option value="certs_asc">Sertifikat Terendah (Nomor Dokumen)</option>
-                                <option value="k11_desc">No. K.1.1 Terbanyak (Verifikasi)</option>
-                                <option value="k11_asc">No. K.1.1 Terendah (Verifikasi)</option>
-                                <option value="no_aju_desc">No. Aju Terbanyak (Permohonan)</option>
-                                <option value="no_aju_asc">No. Aju Terendah (Permohonan)</option>
-                                <option value="ikan_hidup_desc">Ikan Hidup Terbanyak (Klasifikasi)</option>
-                                <option value="ikan_hidup_asc">Ikan Hidup Terendah (Klasifikasi)</option>
-                                <option value="percentage_desc">Persentase Tertinggi vs K.1.1 (%)</option>
-                                <option value="percentage_asc">Persentase Terendah vs K.1.1 (%)</option>
-                                <option value="percentage_aju_desc">Persentase Tertinggi vs No. Aju (%)</option>
-                                <option value="percentage_aju_asc">Persentase Terendah vs No. Aju (%)</option>
-                                <option value="diff_desc">Selisih Terbesar (K.1.1 - Dokumen)</option>
-                                <option value="diff_aju_desc">Selisih Terbesar (No. Aju - Dokumen)</option>
-                                <option value="vol_desc">Volume / Berat Terbesar</option>
-                                <option value="val_desc">Nilai Rupiah Terbesar</option>
-                                <option value="name_asc">Nama (A - Z)</option>
+                                {isPnbpPage ? (
+                                  <>
+                                    <option value="total_pnbp_desc">Total PNBP Terbesar (Rp)</option>
+                                    <option value="total_pnbp_asc">Total PNBP Terkecil (Rp)</option>
+                                    <option value="kwitansi_desc">Kwitansi Terbanyak</option>
+                                    <option value="kwitansi_asc">Kwitansi Terendah</option>
+                                    <option value="pnbp_percent_desc">Kontribusi Terbesar (%)</option>
+                                    <option value="name_asc">Nama (A - Z)</option>
+                                  </>
+                                ) : (
+                                  <>
+                                    <option value="certs_desc">Sertifikat Terbanyak (Nomor Dokumen)</option>
+                                    <option value="certs_asc">Sertifikat Terendah (Nomor Dokumen)</option>
+                                    <option value="k11_desc">No. K.1.1 Terbanyak (Verifikasi)</option>
+                                    <option value="k11_asc">No. K.1.1 Terendah (Verifikasi)</option>
+                                    <option value="no_aju_desc">No. Aju Terbanyak (Permohonan)</option>
+                                    <option value="no_aju_asc">No. Aju Terendah (Permohonan)</option>
+                                    <option value="ikan_hidup_desc">Ikan Hidup Terbanyak (Klasifikasi)</option>
+                                    <option value="ikan_hidup_asc">Ikan Hidup Terendah (Klasifikasi)</option>
+                                    <option value="percentage_desc">Persentase Tertinggi vs K.1.1 (%)</option>
+                                    <option value="percentage_asc">Persentase Terendah vs K.1.1 (%)</option>
+                                    <option value="percentage_aju_desc">Persentase Tertinggi vs No. Aju (%)</option>
+                                    <option value="percentage_aju_asc">Persentase Terendah vs No. Aju (%)</option>
+                                    <option value="diff_desc">Selisih Terbesar (K.1.1 - Dokumen)</option>
+                                    <option value="diff_aju_desc">Selisih Terbesar (No. Aju - Dokumen)</option>
+                                    <option value="vol_desc">Volume / Berat Terbesar</option>
+                                    <option value="val_desc">Nilai Rupiah Terbesar</option>
+                                    <option value="name_asc">Nama (A - Z)</option>
+                                  </>
+                                )}
                               </select>
                             </div>
 
@@ -1878,9 +1944,21 @@ export default function ChartBuilderModal({
                           <label className="form-label" style={{ fontWeight: 600 }}>Bagi Menjadi Beberapa Seri / Garis (Multi-Series)</label>
                           <select className="select" value={seriesBreakdown} onChange={(e) => setSeriesBreakdown(e.target.value)}>
                             <option value="none">Tanpa Pembagian (Seri Tunggal)</option>
-                            <option value="commodity_type">Bagi Per Sektor (Hewan, Ikan, Tumbuhan)</option>
-                            <option value="traffic_type">Bagi Per Arus Lalu Lintas (Masuk, Keluar, Ekspor, Impor)</option>
-                            <option value="Satpel">Bagi Per Satuan Pelayanan (Satpel / Wilker)</option>
+                            {isPnbpPage ? (
+                              <>
+                                <option value="Karantina">Bagi Per Sektor Karantina (Hewan, Ikan, Tumbuhan)</option>
+                                <option value="Jenis Permohonan">Bagi Per Jenis Permohonan</option>
+                                <option value="Bank">Bagi Per Bank Persepsi</option>
+                                <option value="Tipe Bayar">Bagi Per Tipe Bayar</option>
+                                <option value="Satpel">Bagi Per Satuan Pelayanan (Satpel)</option>
+                              </>
+                            ) : (
+                              <>
+                                <option value="commodity_type">Bagi Per Sektor (Hewan, Ikan, Tumbuhan)</option>
+                                <option value="traffic_type">Bagi Per Arus Lalu Lintas (Masuk, Keluar, Ekspor, Impor)</option>
+                                <option value="Satpel">Bagi Per Satuan Pelayanan (Satpel / Wilker)</option>
+                              </>
+                            )}
                           </select>
                           <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>
                             Membuat grafik memiliki beberapa batang berdampingan atau multi-line series.

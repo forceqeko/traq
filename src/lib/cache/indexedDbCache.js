@@ -34,7 +34,7 @@ function openDB() {
   });
 }
 
-export async function getCachedRecords() {
+export async function getCachedRecords(cacheKey = 'master_records') {
   try {
     const db = await openDB();
     if (!db) return null;
@@ -42,7 +42,7 @@ export async function getCachedRecords() {
     return new Promise((resolve) => {
       const tx = db.transaction(STORE_NAME, 'readonly');
       const store = tx.objectStore(STORE_NAME);
-      const req = store.get('master_records');
+      const req = store.get(cacheKey);
 
       req.onsuccess = () => {
         const res = req.result;
@@ -60,7 +60,7 @@ export async function getCachedRecords() {
   }
 }
 
-export async function setCachedRecords(records = [], versionHash = '', uploadMeta = {}) {
+export async function setCachedRecords(records = [], versionHash = '', uploadMeta = {}, cacheKey = 'master_records') {
   try {
     const db = await openDB();
     if (!db) return false;
@@ -70,7 +70,7 @@ export async function setCachedRecords(records = [], versionHash = '', uploadMet
       const store = tx.objectStore(STORE_NAME);
 
       store.put({
-        key: 'master_records',
+        key: cacheKey,
         versionHash,
         uploadMeta,
         timestamp: Date.now(),

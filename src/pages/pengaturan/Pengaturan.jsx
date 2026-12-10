@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom';
 import { useUser } from '@/contexts/UserContext';
-import { UploadCloud, LayoutGrid, Link2, Users, User, Warehouse } from 'lucide-react';
+import { UploadCloud, LayoutGrid, Link2, Users, User, Warehouse, Receipt } from 'lucide-react';
 
 export default function Pengaturan() {
   const { isSuperAdmin } = useUser();
@@ -11,6 +11,13 @@ export default function Pengaturan() {
       icon: <UploadCloud size={28} style={{ color: 'var(--primary)' }} />,
       title: 'Manajemen Data Excel',
       description: 'Upload file Excel 12 kategori, lihat riwayat batch upload, validasi, dan hapus/replace data periode.',
+      superAdminOnly: false,
+    },
+    {
+      to: '/pengaturan/manajemen-data-pnbp',
+      icon: <Receipt size={28} style={{ color: '#10b981' }} />,
+      title: 'Master Data PNBP',
+      description: 'Upload file Excel Master Data PNBP (16 kolom), kelola riwayat batch per periode, update, dan hapus data PNBP.',
       superAdminOnly: false,
     },
     {

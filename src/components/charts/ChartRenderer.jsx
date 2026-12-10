@@ -40,13 +40,16 @@ export default function ChartRenderer({ chartConfig = {}, rawData = [], height, 
     return rawData.filter((r) => {
       const row = r.row_data || r || {};
 
-      // 1. Commodity Sector Filter
+      // 1. Commodity Sector Filter (supports master records and PNBP Karantina column)
       if (commFilter && commFilter !== 'all') {
         const commType = String(row._commodity_type || row.commodity_type || '').toLowerCase().trim();
         const dsCode = String(row._dataset_code || '').toLowerCase().trim();
         const dsName = String(row._dataset_name || '').toLowerCase().trim();
+        const karantinaStr = String(row.Karantina || '').toLowerCase().trim();
         if (commType) {
           if (commType !== commFilter) return false;
+        } else if (karantinaStr) {
+          if (!karantinaStr.includes(commFilter)) return false;
         } else if (dsCode.includes(commFilter) || dsName.includes(commFilter)) {
           // matched from dataset metadata
         } else {
@@ -55,7 +58,7 @@ export default function ChartRenderer({ chartConfig = {}, rawData = [], height, 
         }
       }
 
-      // 2. Traffic Type Filter
+      // 2. Traffic Type Filter (supports Jenis Permohonan for PNBP)
       if (trafFilter && trafFilter !== 'all') {
         const trafType = String(row._traffic_type || row.traffic_type || '').toLowerCase().trim();
         const dsCode = String(row._dataset_code || '').toLowerCase().trim();
@@ -65,7 +68,7 @@ export default function ChartRenderer({ chartConfig = {}, rawData = [], height, 
         } else if (dsCode.includes(trafFilter) || dsName.includes(trafFilter)) {
           // matched from dataset metadata
         } else {
-          const trafficStr = String(row.Arah_Lalu_Lintas || row.TRAFFIC || row.Arah || '').toLowerCase();
+          const trafficStr = String(row.Arah_Lalu_Lintas || row['Jenis Permohonan'] || row.TRAFFIC || row.Arah || '').toLowerCase();
           if (trafFilter === 'domestik_masuk') {
             if (!(trafficStr.includes('masuk') || trafficStr.includes('dm'))) return false;
           } else if (trafFilter === 'domestik_keluar') {

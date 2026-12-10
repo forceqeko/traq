@@ -202,12 +202,20 @@ export default function ExportModal({
     });
 
     // 2. Default KPI row if KPIs are provided using global theme variables
-    const kpiEntries = [
-      { label: 'Total Sertifikat', val: kpis.totalSertifikat, sub: 'Dokumen Operasional', color: 'var(--primary)' },
-      { label: 'Karantina Hewan', val: kpis.hewanCount, sub: `${kpis.hewanPercent || 0}% total`, color: 'var(--accent-amber)' },
-      { label: 'Karantina Ikan', val: kpis.ikanCount, sub: `${kpis.ikanPercent || 0}% total`, color: 'var(--accent-teal)' },
-      { label: 'Karantina Tumbuhan', val: kpis.tumbuhanCount, sub: `${kpis.tumbuhanPercent || 0}% total`, color: 'var(--accent-green)' },
-    ];
+    const formatRp = (n) => `Rp ${Math.round(Number(n || 0)).toLocaleString('id-ID')}`;
+    const kpiEntries = kpis.isPnbp
+      ? [
+          { label: 'Total PNBP', val: kpis.totalPnbp, formatted: formatRp(kpis.totalPnbp), sub: `${formatNumber(kpis.totalKwitansi || 0)} Kwitansi`, color: 'var(--primary)' },
+          { label: 'Nilai PNBP Hewan', val: kpis.hewanPnbp, formatted: formatRp(kpis.hewanPnbp), sub: `${kpis.hewanPercent || 0}% total`, color: '#F97316' },
+          { label: 'Nilai PNBP Ikan', val: kpis.ikanPnbp, formatted: formatRp(kpis.ikanPnbp), sub: `${kpis.ikanPercent || 0}% total`, color: '#3B82F6' },
+          { label: 'Nilai PNBP Tumbuhan', val: kpis.tumbuhanPnbp, formatted: formatRp(kpis.tumbuhanPnbp), sub: `${kpis.tumbuhanPercent || 0}% total`, color: '#10B981' },
+        ]
+      : [
+          { label: 'Total Sertifikat', val: kpis.totalSertifikat, sub: 'Dokumen Operasional', color: 'var(--primary)' },
+          { label: 'Karantina Hewan', val: kpis.hewanCount, sub: `${kpis.hewanPercent || 0}% total`, color: 'var(--accent-amber)' },
+          { label: 'Karantina Ikan', val: kpis.ikanCount, sub: `${kpis.ikanPercent || 0}% total`, color: 'var(--accent-teal)' },
+          { label: 'Karantina Tumbuhan', val: kpis.tumbuhanCount, sub: `${kpis.tumbuhanPercent || 0}% total`, color: 'var(--accent-green)' },
+        ];
 
     const hasKpiData = kpiEntries.some((k) => k.val != null && k.val !== 0);
     let chartStartY = 96;
@@ -219,7 +227,7 @@ export default function ExportModal({
           id: uid('kpi'),
           type: 'kpi',
           label: kpi.label,
-          value: formatNumber(kpi.val || 0),
+          value: kpi.formatted || formatNumber(kpi.val || 0),
           sub: kpi.sub,
           accentColor: kpi.color,
           x: 20 + idx * (kpiCardWidth + 12),
@@ -1301,66 +1309,133 @@ export default function ExportModal({
                       <span>Metrik Ringkasan KPI</span>
                     </div>
                     <div className="export-elements-grid">
-                      <button
-                        type="button"
-                        className="export-element-btn"
-                        onClick={() =>
-                          handleAddKpi(
-                            'Total Sertifikat',
-                            formatNumber(kpis.totalSertifikat || 0),
-                            'Dokumen Operasional',
-                            'var(--primary)'
-                          )
-                        }
-                      >
-                        <Sparkles size={18} />
-                        <span>+ Total Sertifikat</span>
-                      </button>
-                      <button
-                        type="button"
-                        className="export-element-btn"
-                        onClick={() =>
-                          handleAddKpi(
-                            'Karantina Hewan',
-                            formatNumber(kpis.hewanCount || 0),
-                            `${kpis.hewanPercent || 0}% Total`,
-                            'var(--accent-amber)'
-                          )
-                        }
-                      >
-                        <Sparkles size={18} />
-                        <span>+ Karantina Hewan</span>
-                      </button>
-                      <button
-                        type="button"
-                        className="export-element-btn"
-                        onClick={() =>
-                          handleAddKpi(
-                            'Karantina Ikan',
-                            formatNumber(kpis.ikanCount || 0),
-                            `${kpis.ikanPercent || 0}% Total`,
-                            'var(--accent-teal)'
-                          )
-                        }
-                      >
-                        <Sparkles size={18} />
-                        <span>+ Karantina Ikan</span>
-                      </button>
-                      <button
-                        type="button"
-                        className="export-element-btn"
-                        onClick={() =>
-                          handleAddKpi(
-                            'Karantina Tumbuhan',
-                            formatNumber(kpis.tumbuhanCount || 0),
-                            `${kpis.tumbuhanPercent || 0}% Total`,
-                            'var(--accent-green)'
-                          )
-                        }
-                      >
-                        <Sparkles size={18} />
-                        <span>+ Tumbuhan</span>
-                      </button>
+                      {kpis.isPnbp ? (
+                        <>
+                          <button
+                            type="button"
+                            className="export-element-btn"
+                            onClick={() =>
+                              handleAddKpi(
+                                'Total PNBP',
+                                `Rp ${Math.round(Number(kpis.totalPnbp || 0)).toLocaleString('id-ID')}`,
+                                `${formatNumber(kpis.totalKwitansi || 0)} Kwitansi`,
+                                'var(--primary)'
+                              )
+                            }
+                          >
+                            <Sparkles size={18} />
+                            <span>+ Total PNBP</span>
+                          </button>
+                          <button
+                            type="button"
+                            className="export-element-btn"
+                            onClick={() =>
+                              handleAddKpi(
+                                'Nilai PNBP Hewan',
+                                `Rp ${Math.round(Number(kpis.hewanPnbp || 0)).toLocaleString('id-ID')}`,
+                                `${kpis.hewanPercent || 0}% Total`,
+                                '#F97316'
+                              )
+                            }
+                          >
+                            <Sparkles size={18} />
+                            <span>+ PNBP Hewan</span>
+                          </button>
+                          <button
+                            type="button"
+                            className="export-element-btn"
+                            onClick={() =>
+                              handleAddKpi(
+                                'Nilai PNBP Ikan',
+                                `Rp ${Math.round(Number(kpis.ikanPnbp || 0)).toLocaleString('id-ID')}`,
+                                `${kpis.ikanPercent || 0}% Total`,
+                                '#3B82F6'
+                              )
+                            }
+                          >
+                            <Sparkles size={18} />
+                            <span>+ PNBP Ikan</span>
+                          </button>
+                          <button
+                            type="button"
+                            className="export-element-btn"
+                            onClick={() =>
+                              handleAddKpi(
+                                'Nilai PNBP Tumbuhan',
+                                `Rp ${Math.round(Number(kpis.tumbuhanPnbp || 0)).toLocaleString('id-ID')}`,
+                                `${kpis.tumbuhanPercent || 0}% Total`,
+                                '#10B981'
+                              )
+                            }
+                          >
+                            <Sparkles size={18} />
+                            <span>+ PNBP Tumbuhan</span>
+                          </button>
+                        </>
+                      ) : (
+                        <>
+                          <button
+                            type="button"
+                            className="export-element-btn"
+                            onClick={() =>
+                              handleAddKpi(
+                                'Total Sertifikat',
+                                formatNumber(kpis.totalSertifikat || 0),
+                                'Dokumen Operasional',
+                                'var(--primary)'
+                              )
+                            }
+                          >
+                            <Sparkles size={18} />
+                            <span>+ Total Sertifikat</span>
+                          </button>
+                          <button
+                            type="button"
+                            className="export-element-btn"
+                            onClick={() =>
+                              handleAddKpi(
+                                'Karantina Hewan',
+                                formatNumber(kpis.hewanCount || 0),
+                                `${kpis.hewanPercent || 0}% Total`,
+                                'var(--accent-amber)'
+                              )
+                            }
+                          >
+                            <Sparkles size={18} />
+                            <span>+ Karantina Hewan</span>
+                          </button>
+                          <button
+                            type="button"
+                            className="export-element-btn"
+                            onClick={() =>
+                              handleAddKpi(
+                                'Karantina Ikan',
+                                formatNumber(kpis.ikanCount || 0),
+                                `${kpis.ikanPercent || 0}% Total`,
+                                'var(--accent-teal)'
+                              )
+                            }
+                          >
+                            <Sparkles size={18} />
+                            <span>+ Karantina Ikan</span>
+                          </button>
+                          <button
+                            type="button"
+                            className="export-element-btn"
+                            onClick={() =>
+                              handleAddKpi(
+                                'Karantina Tumbuhan',
+                                formatNumber(kpis.tumbuhanCount || 0),
+                                `${kpis.tumbuhanPercent || 0}% Total`,
+                                'var(--accent-green)'
+                              )
+                            }
+                          >
+                            <Sparkles size={18} />
+                            <span>+ Tumbuhan</span>
+                          </button>
+                        </>
+                      )}
                     </div>
                   </div>
 

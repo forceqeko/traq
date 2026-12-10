@@ -54,7 +54,8 @@ export default function PieChartComponent({
     dataKey.toLowerCase().includes('nilai') ||
     dataKey.toLowerCase().includes('harga') ||
     dataKey.toLowerCase().includes('rupiah') ||
-    dataKey.toLowerCase().includes('rp');
+    dataKey.toLowerCase().includes('rp') ||
+    dataKey.toLowerCase().includes('pnbp');
 
   const isVolume =
     dataKey.toLowerCase().includes('vol') ||

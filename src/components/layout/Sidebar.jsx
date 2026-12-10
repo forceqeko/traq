@@ -16,6 +16,7 @@ import {
   PanelLeft,
   Fish,
   Receipt,
+  Scale,
 } from 'lucide-react';
 
 export default function Sidebar({ collapsed, onToggle }) {
@@ -320,6 +321,16 @@ export default function Sidebar({ collapsed, onToggle }) {
         >
           <Receipt className={styles.navIcon} />
           {!collapsed && <span className={styles.navLabel}>PNBP</span>}
+        </Link>
+
+        {/* 9. Gakkum */}
+        <Link
+          to="/gakkum"
+          className={`${styles.navItem} ${isParentActive('/gakkum') ? styles.active : ''}`}
+          title="Penegakan Hukum (Gakkum)"
+        >
+          <Scale className={styles.navIcon} />
+          {!collapsed && <span className={styles.navLabel}>Gakkum</span>}
         </Link>
 
         {/* 7. Pengaturan */}

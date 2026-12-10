@@ -29,6 +29,7 @@ import PengaturanIki from '@/pages/pengaturan/PengaturanIki';
 import AnomaliData from '@/pages/anomali/AnomaliData';
 import IkanHidup from '@/pages/ikan-hidup/IkanHidup';
 import Pnbp from '@/pages/pnbp/Pnbp';
+import Gakkum from '@/pages/gakkum/Gakkum';
 
 import ErrorBoundary from '@/components/common/ErrorBoundary';
 
@@ -90,6 +91,9 @@ export default function App() {
 
                   {/* PNBP */}
                   <Route path="/pnbp" element={<Pnbp />} />
+
+                  {/* Gakkum */}
+                  <Route path="/gakkum" element={<Gakkum />} />
 
                   {/* Testing: Ikan Hidup */}
                   <Route path="/ikan-hidup" element={<IkanHidup />} />
